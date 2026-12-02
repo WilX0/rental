@@ -52,8 +52,11 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: test-results
-          path: apps/car-rental-service/build/test-results/
+          name: java-test-results
+          path: |
+            apps/car-rental-service/build/test-results/
+            apps/car-rental-service/build/reports/tests/
+          retention-days: 7
 
   # Code quality checks
   code-quality:
@@ -75,6 +78,14 @@ jobs:
       - name: Run Checkstyle
         working-directory: apps/car-rental-service
         run: ./gradlew checkstyleMain checkstyleTest
+
+      - name: Upload Checkstyle reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: java-checkstyle-reports
+          path: apps/car-rental-service/build/reports/checkstyle/
+          retention-days: 7
 
   # ============================================
   # Phase 2: Build & Push Docker Image
