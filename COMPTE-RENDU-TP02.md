@@ -26,3 +26,14 @@
 | Action GitHub | le tag `v6` est déplacé vers un commit malveillant | du code inconnu s'exécute dans la CI | épinglage par SHA complet |
 | Image de base | le contenu derrière `python:3.12-slim` est remplacé | l'image produite change sans aucun commit | digest `@sha256:` dans le `FROM` |
 | Image produite | `latest` est déplacé après le scan Trivy | on déploie une image non vérifiée | `image@digest`, signature Cosign, attestations |
+
+## 4. Dependency review et Trivy
+
+- **Dependency review** compare les dépendances déclarées avant et après la PR
+  (`requirements.txt`, actions GitHub…). Il bloque l'**ajout** d'une dépendance
+  vulnérable, avant la fusion.
+- **Trivy** analyse l'**image finale** : tout ce qu'elle contient, y compris les
+  paquets système hérités de l'image de base, qui ne sont déclarés nulle part
+  dans le dépôt.
+
+Les deux sont complémentaires : l'un contrôle le changement, l'autre le résultat.
