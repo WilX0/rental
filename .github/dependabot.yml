@@ -1,0 +1,15 @@
+version: 2
+updates:
+  # Actions GitHub : met à jour les SHA épinglés et leur commentaire de version.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+
+  # Images de base des Dockerfiles : met à jour le tag et le digest.
+  - package-ecosystem: docker
+    directories:
+      - /apps/car-rental-service
+      - /apps/pricing-service
+    schedule:
+      interval: weekly
