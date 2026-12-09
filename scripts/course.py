@@ -7,6 +7,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -18,6 +19,11 @@ from urllib.request import Request, urlopen
 ROOT = Path(__file__).resolve().parents[1]
 CAR_SERVICE = ROOT / "apps" / "car-rental-service"
 PRICING_SERVICE = ROOT / "apps" / "pricing-service"
+WORKFLOWS = ROOT / ".github" / "workflows"
+
+FULL_SHA = re.compile(r"@[0-9a-f]{40}$")
+DIGEST = re.compile(r"@sha256:[0-9a-f]{64}$")
+IGNORED_DIRS = {".git", ".gradle", "build", "node_modules", ".venv"}
 
 
 def run(command: list[str], *, cwd: Path = ROOT) -> None:
@@ -64,6 +70,61 @@ def lint() -> None:
 def verify() -> None:
     test()
     lint()
+    supply_chain_policy()
+
+
+def unpinned_actions() -> list[str]:
+    """Actions distantes qui ne sont pas épinglées par un SHA de 40 caractères."""
+    violations = []
+    for workflow in sorted(WORKFLOWS.glob("*.y*ml")):
+        lines = workflow.read_text(encoding="utf-8").splitlines()
+        for number, line in enumerate(lines, start=1):
+            match = re.match(r"\s*(?:-\s*)?uses:\s*([^\s#]+)", line)
+            if not match:
+                continue
+            ref = match.group(1).strip("'\"")
+            if ref.startswith("./"):
+                continue  # action locale, stockée dans ce dépôt
+            pinned = DIGEST if ref.startswith("docker://") else FULL_SHA
+            if not pinned.search(ref):
+                where = f"{workflow.relative_to(ROOT)}:{number}"
+                violations.append(f"{where}: action sans SHA complet -> {ref}")
+    return violations
+
+
+def find_dockerfiles() -> list[Path]:
+    paths = sorted(ROOT.rglob("Dockerfile*"))
+    return [p for p in paths if not IGNORED_DIRS & set(p.relative_to(ROOT).parts)]
+
+
+def unpinned_images() -> list[str]:
+    """Instructions FROM dont l'image externe n'a pas de digest SHA-256."""
+    violations = []
+    for dockerfile in find_dockerfiles():
+        stages: set[str] = set()
+        lines = dockerfile.read_text(encoding="utf-8").splitlines()
+        for number, line in enumerate(lines, start=1):
+            words = line.split()
+            if not words or words[0].upper() != "FROM":
+                continue
+            args = [word for word in words[1:] if not word.startswith("--")]
+            image = args[0]
+            external = image != "scratch" and image.lower() not in stages
+            if len(args) >= 3 and args[1].upper() == "AS":
+                stages.add(args[2].lower())
+            if external and not DIGEST.search(image):
+                where = f"{dockerfile.relative_to(ROOT)}:{number}"
+                violations.append(f"{where}: FROM sans digest SHA-256 -> {image}")
+    return violations
+
+
+def supply_chain_policy() -> None:
+    violations = unpinned_actions() + unpinned_images()
+    for violation in violations:
+        print(f"REFUSE {violation}", flush=True)
+    if violations:
+        raise RuntimeError(f"{len(violations)} référence(s) non épinglée(s)")
+    print("OK toutes les actions et images de base sont épinglées")
 
 
 def compose_up() -> None:
@@ -147,6 +208,7 @@ def main() -> int:
             "lint-java",
             "lint-python",
             "verify",
+            "supply-chain-policy",
             "compose-up",
             "compose-down",
             "smoke",
@@ -163,6 +225,7 @@ def main() -> int:
         "lint-java": lint_java,
         "lint-python": lint_python,
         "verify": verify,
+        "supply-chain-policy": supply_chain_policy,
         "compose-up": compose_up,
         "compose-down": compose_down,
         "smoke": smoke,
